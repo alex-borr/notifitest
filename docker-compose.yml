@@ -1,0 +1,87 @@
+services:
+  # Приложение
+  app:
+    build: .
+    ports:
+      - "8007:8007"
+    environment:
+      - DATABASE_URL=postgres://notifitest:notifitest@db:5432/notifitest
+      - REDIS_URL=redis://redis:6379/0
+      - SECRET_KEY=tujyKRpgKERZnsNSuQrz5WD6B8AEdRwtdoddG0E1Juc
+      - DEBUG=true
+    depends_on:
+      - db
+      - redis
+    volumes:
+      - ./logs:/app/logs
+    restart: unless-stopped
+    networks:
+      - notifitest-network
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8007/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+
+  # База данных PostgreSQL
+  db:
+    image: postgres:15-alpine
+    environment:
+      - POSTGRES_DB=notifitest
+      - POSTGRES_USER=notifitest
+      - POSTGRES_PASSWORD=notifitest
+    ports:
+      - "5433:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./init.sql:/docker-entrypoint-initdb.d/init.sql
+    restart: unless-stopped
+    networks:
+      - notifitest-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U notifitest -d notifitest"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Redis
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6380:6379"
+    volumes:
+      - redis_data:/data
+    restart: unless-stopped
+    networks:
+      - notifitest-network
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Nginx (опционально, для продакшена)
+  nginx:
+    image: nginx:alpine
+    ports:
+      - "80:80"
+    volumes:
+      - ./nginx.conf:/etc/nginx/nginx.conf:ro
+    depends_on:
+      - app
+    restart: unless-stopped
+    networks:
+      - notifitest-network
+    profiles:
+      - production
+
+volumes:
+  postgres_data:
+    driver: local
+  redis_data:
+    driver: local
+
+networks:
+  notifitest-network:
+    driver: bridge
